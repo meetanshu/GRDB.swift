@@ -1,0 +1,4 @@
+module SQLCipher {
+    header "SQLCipher/sqlite3.h"
+    export *
+}

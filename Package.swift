@@ -38,11 +38,12 @@ if ProcessInfo.processInfo.environment["SPI_BUILDER"] == "1" {
     dependencies.append(.package(url: "https://github.com/apple/swift-docc-plugin", from: "1.0.0"))
 }
 
-// GRDB+SQLCipher: Uncomment those lines
-//dependencies.append(.package(url: "https://github.com/sqlcipher/SQLCipher.swift.git", from: "4.11.0"))
-//cSettings.append(.define("SQLITE_HAS_CODEC"))
-//swiftSettings.append(.define("SQLITE_HAS_CODEC"))
-//swiftSettings.append(.define("SQLCipher"))
+// GRDB+SQLCipher: enabled for Voice Diary (Reverie) — see ADR 0009 / data-model.md.
+// SQLCipher is VENDORED FROM SOURCE (Zetetic amalgamation, CommonCrypto) as the local
+// `SQLCipher` target below — no binary XCFramework, no external package, no OpenSSL.
+cSettings.append(.define("SQLITE_HAS_CODEC"))
+swiftSettings.append(.define("SQLITE_HAS_CODEC"))
+swiftSettings.append(.define("SQLCipher"))
 
 let package = Package(
     name: "GRDB",
@@ -54,30 +55,45 @@ let package = Package(
         .watchOS(.v7),
     ],
     products: [
-        // GRDB+SQLCipher: Delete the GRDBSQLite library
-        .library(name: "GRDBSQLite", targets: ["GRDBSQLite"]),
         .library(name: "GRDB", targets: ["GRDB"]),
         .library(name: "GRDB-dynamic", type: .dynamic, targets: ["GRDB"]),
     ],
     dependencies: dependencies,
     targets: [
-        // GRDB+SQLCipher: Delete the GRDBSQLite target
-        .systemLibrary(
-            name: "GRDBSQLite",
-            providers: [.apt(["libsqlite3-dev"])]),
-        // GRDB+SQLCipher: Uncomment the GRDBSQLCipher target
-        //.target(
-        //    name: "GRDBSQLCipher",
-        //    dependencies: [.product(name: "SQLCipher", package: "SQLCipher.swift")]
-        //),
+        // GRDB+SQLCipher (Reverie): SQLCipher compiled from the vendored Zetetic amalgamation
+        // (SQLite 3.53.1 / SQLCipher 4.16), CommonCrypto crypto provider — no binary, no OpenSSL.
+        .target(
+            name: "SQLCipher",
+            cSettings: [
+                .headerSearchPath("include/SQLCipher"),
+                .define("SQLITE_HAS_CODEC"),
+                .define("SQLCIPHER_CRYPTO_CC"),
+                // SQLCipher 4.x codec registration hooks (required by the amalgamation).
+                .define("SQLITE_EXTRA_INIT", to: "sqlcipher_extra_init"),
+                .define("SQLITE_EXTRA_SHUTDOWN", to: "sqlcipher_extra_shutdown"),
+                .define("SQLITE_TEMP_STORE", to: "2"),
+                .define("SQLITE_ENABLE_FTS5"),
+                .define("SQLITE_ENABLE_FTS4"),
+                .define("SQLITE_ENABLE_FTS3_PARENTHESIS"),
+                .define("SQLITE_ENABLE_RTREE"),
+                .define("SQLITE_ENABLE_SNAPSHOT"),
+                .define("SQLITE_ENABLE_COLUMN_METADATA"),
+                .define("HAVE_USLEEP", to: "1"),
+                .define("NDEBUG"),
+            ],
+            linkerSettings: [.linkedFramework("Security")]
+        ),
+        // GRDB's tiny config shim (sqlite3_config wrappers), now over the vendored SQLCipher.
+        .target(
+            name: "GRDBSQLCipher",
+            dependencies: [.target(name: "SQLCipher")]
+        ),
         .target(
             name: "GRDB",
             dependencies: [
-                // GRDB+SQLCipher: Delete the GRDBSQLite dependency
-                .target(name: "GRDBSQLite"),
-                // GRDB+SQLCipher: Uncomment the SQLCipher and GRDBSQLCipher dependencies
-                //.product(name: "SQLCipher", package: "SQLCipher.swift"),
-                //.target(name: "GRDBSQLCipher"),
+                // GRDB+SQLCipher (Reverie): vendored-from-source SQLCipher replaces GRDBSQLite
+                .target(name: "SQLCipher"),
+                .target(name: "GRDBSQLCipher"),
             ],
             path: "GRDB",
             resources: [.copy("PrivacyInfo.xcprivacy")],
